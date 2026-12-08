@@ -22,7 +22,7 @@ require (
 	k8s.io/apimachinery v0.33.1
 	k8s.io/client-go v0.33.1
 	k8s.io/klog/v2 v2.140.0
-	k8s.io/utils v0.0.0-20241104100929-3ea5e8cea738
+	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
 	open-cluster-management.io/api v1.0.1-0.20250827024027-f3e5dab96ea1
 )
 
