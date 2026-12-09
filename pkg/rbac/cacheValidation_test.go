@@ -112,12 +112,8 @@ func Test_cacheValidation_managedClusterDeleted(t *testing.T) {
 
 // [AI] Test watchResource.start() with context cancellation
 func Test_watchResource_start_ContextCancellation(t *testing.T) {
-	testScheme := scheme.Scheme
-	mockns := &corev1.Namespace{
-		TypeMeta:   metav1.TypeMeta{Kind: "Namespace"},
-		ObjectMeta: metav1.ObjectMeta{Name: "test-namespace"},
-	}
-	fakeDynamicClient := fakedynclient.NewSimpleDynamicClient(testScheme, mockns)
+	// Keep the tracker empty so the watch has no initial events to replay.
+	fakeDynamicClient := fakedynclient.NewSimpleDynamicClient(scheme.Scheme)
 
 	// Create a cancellable context
 	ctx, cancel := context.WithCancel(context.Background())
@@ -156,7 +152,6 @@ func Test_watchResource_start_ContextCancellation(t *testing.T) {
 		t.Fatal("Watch did not stop after context cancellation")
 	}
 
-	// Note: addCalled might be false if no events were sent before cancellation
 	assert.False(t, addCalled.Load(), "No events should be processed before cancellation")
 }
 
