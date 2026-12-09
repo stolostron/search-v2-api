@@ -6,13 +6,12 @@ import (
 	"math"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
-
-	"k8s.io/utils/strings/slices"
 
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
@@ -522,7 +521,7 @@ func processOpValueMapManagedHub(key string, values []string) bool {
 	switch key {
 	// Check if config.Cfg.HubName is in the values slice
 	case "!", "!=":
-		result = !slices.Contains((values), config.Cfg.HubName) // Search should not proceed if there is a match
+		result = !slices.Contains(values, config.Cfg.HubName) // Search should not proceed if there is a match
 	case "=":
 		result = slices.Contains(values, config.Cfg.HubName) // Search to proceed if there is a match
 	case "!:*", "!=:*":
