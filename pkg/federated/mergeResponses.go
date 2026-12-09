@@ -2,8 +2,9 @@
 package federated
 
 import (
+	"slices"
+
 	"k8s.io/klog/v2"
-	"k8s.io/utils/strings/slices"
 )
 
 func (d *Data) mergeSearchSchema(schemaProps []string) {
