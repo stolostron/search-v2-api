@@ -26,7 +26,7 @@ func mockResourcesListCache(t *testing.T) (*pgxpoolmock.MockPgxPool, Cache) {
 
 	testScheme := scheme.Scheme
 
-	err := clusterv1.AddToScheme(testScheme)
+	err := clusterv1.Install(testScheme)
 	if err != nil {
 		t.Errorf("error adding managed cluster scheme: (%v)", err)
 	}
