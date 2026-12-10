@@ -14,7 +14,7 @@ require (
 	github.com/jackc/pgx/v4 v4.18.3
 	github.com/lib/pq v1.10.9
 	github.com/prometheus/client_golang v1.25.0
-	github.com/stolostron/cluster-lifecycle-api v0.0.0-20251215020237-f501ebc673a5
+	github.com/stolostron/cluster-lifecycle-api v0.0.0-20261130214457-be86a8b21705
 	github.com/stretchr/testify v1.12.1
 	github.com/vektah/gqlparser/v2 v2.5.64
 	golang.org/x/sync v0.25.0
@@ -22,7 +22,7 @@ require (
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
 	k8s.io/klog/v2 v2.140.0
-	open-cluster-management.io/api v1.0.1-0.20250827024027-f3e5dab96ea1
+	open-cluster-management.io/api v1.2.0
 )
 
 require (
