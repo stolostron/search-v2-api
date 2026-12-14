@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strconv"
 
@@ -36,9 +35,11 @@ type Config struct {
 	DBName                 string
 	DBPass                 string
 	DBPort                 int
+	DBSSLRootCert          string // Path to the external PostgreSQL CA certificate. Default: system trust store
 	DBUser                 string
 	DBReconnectDelay       int              // Duration in milliseconds between reconnect attempts. Default: 5 seconds
 	DevelopmentMode        bool             // Indicates if running in local development mode.
+	ExternalDBEnabled      bool             // Enable external PostgreSQL. Default: false
 	Features               featureFlags     // Enable or disable features.
 	Federation             federationConfig // Federated search configuration.
 	HttpPort               int
@@ -90,7 +91,7 @@ func new() *Config {
 		HubName:                getEnv("HUB_NAME", "global-hub"),
 		API_SERVER_URL:         getEnv("API_SERVER_URL", "https://kubernetes.default.svc"),
 		ApiDocumentation:       getEnvAsBool("API_DOCUMENTATION", false),
-		AuthCacheTTL:           getEnvAsInt("AUTH_CACHE_TTL", 60000),            // 1 minute
+		AuthCacheTTL:           getEnvAsInt("AUTH_CACHE_TTL", 60000), // 1 minute
 		AuthCacheMaxSize:       getEnvAsInt("AUTH_CACHE_MAX_SIZE", 100),
 		SharedCacheTTL:         getEnvAsInt("SHARED_CACHE_TTL", 300000),         // 5 minutes
 		UserCacheTTL:           getEnvAsInt("USER_CACHE_TTL", 300000),           // 5 minutes
@@ -105,9 +106,11 @@ func new() *Config {
 		DBName:                 getEnv("DB_NAME", ""),
 		DBPass:                 getEnv("DB_PASS", ""),
 		DBPort:                 getEnvAsInt("DB_PORT", 5432),
+		DBSSLRootCert:          getEnv("DB_SSLROOTCERT", ""),
 		DBUser:                 getEnv("DB_USER", ""),
 		DBReconnectDelay:       getEnvAsInt("DB_RECONNECT_DELAY", 5*1000), // 5 seconds
 		DevelopmentMode:        DEVELOPMENT_MODE,
+		ExternalDBEnabled:      getEnvAsBool("EXTERNAL_DB_ENABLED", false),
 		Features: featureFlags{
 			FederatedSearch:     getEnvAsBool("FEATURE_FEDERATED_SEARCH", false),  // In Dev mode default is true.
 			FineGrainedRbac:     getEnvAsBool("FEATURE_FINE_GRAINED_RBAC", false), // In Dev mode default is true.
@@ -141,8 +144,6 @@ func new() *Config {
 			CleanupInterval: getEnvAsInt("SUBSCRIPTION_CLEANUP_INTERVAL", 30*1000),   // 30 seconds
 		},
 	}
-
-	conf.DBPass = url.QueryEscape(conf.DBPass)
 	return conf
 }
 
