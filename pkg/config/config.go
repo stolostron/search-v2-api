@@ -174,6 +174,13 @@ func (cfg *Config) Validate() error {
 		return errors.New("required environment DB_PASS is not set")
 	}
 
+	// Reject invalid values to prevent silently disabling external TLS verification.
+	if raw, ok := os.LookupEnv("EXTERNAL_DB_ENABLED"); ok {
+		if _, err := strconv.ParseBool(raw); err != nil {
+			return fmt.Errorf("invalid EXTERNAL_DB_ENABLED=%q, must be a boolean", raw)
+		}
+	}
+
 	// Validate subscription limits - check for malformed env vars and invalid values
 	type subscriptionCheck struct {
 		envVar string
