@@ -56,43 +56,87 @@ func writeTestCA(t *testing.T, name string) string {
 // certificate is verified, so assert on that rather than on the string.
 func Test_dbConnStringTLS(t *testing.T) {
 	baseCfg := func() *config.Config {
-		return &config.Config{DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p"}
+		return &config.Config{
+			DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
+			DBSSLMode: config.SSLModeRequire,
+		}
 	}
 
 	t.Run("default is unchanged", func(t *testing.T) {
 		cfg := baseCfg()
-		parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
+		dsn := buildDBConnString(cfg)
+		assert.Contains(t, dsn, " sslmode=require")
+		assert.NotContains(t, dsn, "sslrootcert",
+			"the default mode sends no sslrootcert unless one is configured")
+
+		parsed, err := pgxpool.ParseConfig(dsn)
 		require.NoError(t, err)
 		require.NotNil(t, parsed.ConnConfig.TLSConfig)
-		assert.Contains(t, buildDBConnString(cfg), " sslmode=require")
 		// sslmode=require encrypts without verifying. Preserved deliberately:
 		// the internal certificate is issued by the OpenShift service CA.
 		assert.True(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify)
+
+		// An unset mode must normalize to the default, never to an empty
+		// sslmode, which pgconn would read as "prefer" and allow plaintext.
+		cfg.DBSSLMode = ""
+		assert.Equal(t, " sslmode=require", tlsConnParams(cfg))
 	})
 
-	// A CA certificate is only useful for verification, so it enables
-	// verify-full without also setting DB_SSL_VERIFY_FULL.
-	t.Run("a root certificate alone enables verify-full", func(t *testing.T) {
+	// pgconn natively treats require with a root certificate as verify-ca:
+	// the chain is checked, the hostname is not. No implicit verify-full.
+	t.Run("require with a custom CA behaves like verify-ca", func(t *testing.T) {
 		cfg := baseCfg()
 		cfg.DBSSLRootCert = writeTestCA(t, "ca-only.crt")
 
 		dsn := buildDBConnString(cfg)
-		assert.Contains(t, dsn, " sslmode=verify-full")
+		assert.Contains(t, dsn, " sslmode=require")
 		assert.Contains(t, dsn, "sslrootcert='"+cfg.DBSSLRootCert+"'")
 
 		parsed, err := pgxpool.ParseConfig(dsn)
 		require.NoError(t, err)
 		require.NotNil(t, parsed.ConnConfig.TLSConfig)
-		assert.False(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify,
-			"a configured CA must verify the server certificate")
-		assert.Equal(t, cfg.DBHost, parsed.ConnConfig.TLSConfig.ServerName)
 		assert.NotNil(t, parsed.ConnConfig.TLSConfig.RootCAs, "the custom CA must be trusted")
+		assert.NotNil(t, parsed.ConnConfig.TLSConfig.VerifyPeerCertificate,
+			"pgconn verifies the chain through a callback")
 		assert.Empty(t, parsed.ConnConfig.Fallbacks)
+	})
+
+	t.Run("verify-ca verifies the chain but not the hostname", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.DBSSLMode = config.SSLModeVerifyCA
+
+		dsn := buildDBConnString(cfg)
+		assert.Contains(t, dsn, " sslmode=verify-ca")
+		assert.Contains(t, dsn, "sslrootcert=''")
+
+		parsed, err := pgxpool.ParseConfig(dsn)
+		require.NoError(t, err)
+		require.NotNil(t, parsed.ConnConfig.TLSConfig)
+		// pgconn implements verify-ca with InsecureSkipVerify plus a callback
+		// that verifies the chain and ignores the hostname.
+		assert.True(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify)
+		assert.NotNil(t, parsed.ConnConfig.TLSConfig.VerifyPeerCertificate)
+		assert.Nil(t, parsed.ConnConfig.TLSConfig.RootCAs,
+			"no CA means the system trust store")
+		assert.Empty(t, parsed.ConnConfig.Fallbacks,
+			"verify-ca must leave no plaintext fallback")
+	})
+
+	t.Run("verify-ca trusts a custom CA", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.DBSSLMode = config.SSLModeVerifyCA
+		cfg.DBSSLRootCert = writeTestCA(t, "ca.crt")
+
+		parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
+		require.NoError(t, err)
+		require.NotNil(t, parsed.ConnConfig.TLSConfig)
+		assert.NotNil(t, parsed.ConnConfig.TLSConfig.RootCAs, "the custom CA must be trusted")
+		assert.NotNil(t, parsed.ConnConfig.TLSConfig.VerifyPeerCertificate)
 	})
 
 	t.Run("verify-full verifies the server certificate", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.DBSSLVerifyFull = true
+		cfg.DBSSLMode = config.SSLModeVerifyFull
 
 		dsn := buildDBConnString(cfg)
 		assert.Contains(t, dsn, "sslrootcert=''")
@@ -112,7 +156,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 
 	t.Run("verify-full trusts a custom CA", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.DBSSLVerifyFull = true
+		cfg.DBSSLMode = config.SSLModeVerifyFull
 		cfg.DBSSLRootCert = writeTestCA(t, "ca.crt")
 
 		parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -126,7 +170,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 
 	t.Run("verify-full trusts a CA path containing spaces", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.DBSSLVerifyFull = true
+		cfg.DBSSLMode = config.SSLModeVerifyFull
 		cfg.DBSSLRootCert = writeTestCA(t, "search ca.crt")
 
 		dsn := buildDBConnString(cfg)
@@ -150,7 +194,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 		} {
 			t.Run(injected, func(t *testing.T) {
 				cfg := baseCfg()
-				cfg.DBSSLVerifyFull = true
+				cfg.DBSSLMode = config.SSLModeVerifyFull
 				cfg.DBSSLRootCert = injected
 
 				parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -169,7 +213,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 
 	t.Run("a missing CA file fails closed", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.DBSSLVerifyFull = true
+		cfg.DBSSLMode = config.SSLModeVerifyFull
 		cfg.DBSSLRootCert = filepath.Join(t.TempDir(), "absent.crt")
 
 		_, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -182,7 +226,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 			t.Fatalf("writing file: %v", err)
 		}
 		cfg := baseCfg()
-		cfg.DBSSLVerifyFull = true
+		cfg.DBSSLMode = config.SSLModeVerifyFull
 		cfg.DBSSLRootCert = path
 
 		_, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -255,7 +299,7 @@ func Test_initializePool_invalidConfig(t *testing.T) {
 
 	config.Cfg = &config.Config{
 		DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-		DBSSLVerifyFull: true, DBSSLRootCert: filepath.Join(t.TempDir(), "absent.crt"),
+		DBSSLMode: config.SSLModeVerifyFull, DBSSLRootCert: filepath.Join(t.TempDir(), "absent.crt"),
 	}
 	pool = nil
 
@@ -263,7 +307,8 @@ func Test_initializePool_invalidConfig(t *testing.T) {
 	assert.Nil(t, pool)
 }
 
-func Test_verifyFullTLS_failsClosed(t *testing.T) {
+// Verification modes must reject Unix sockets and insecure fallback targets.
+func Test_TLSValidation_failsClosed(t *testing.T) {
 	cases := []struct {
 		name    string
 		host    string
@@ -275,79 +320,132 @@ func Test_verifyFullTLS_failsClosed(t *testing.T) {
 		{"empty host", "", "empty"},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := &config.Config{
-				DBHost: tc.host, DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-				DBSSLVerifyFull: true,
+	for _, mode := range []string{config.SSLModeVerifyCA, config.SSLModeVerifyFull} {
+		t.Run(mode, func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					cfg := &config.Config{
+						DBHost: tc.host, DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
+						DBSSLMode: mode,
+					}
+
+					// Both the pool and the subscription listener must refuse it.
+					_, poolErr := newPoolConfig(cfg)
+					require.Error(t, poolErr, "the pool must not connect without verified TLS")
+					assert.Contains(t, poolErr.Error(), tc.wantErr)
+
+					_, connErr := newConnConfig(cfg)
+					require.Error(t, connErr, "the listener must not connect without verified TLS")
+					assert.Contains(t, connErr.Error(), tc.wantErr)
+				})
 			}
-
-			// Both the pool and the subscription listener must refuse it.
-			_, poolErr := newPoolConfig(cfg)
-			require.Error(t, poolErr, "the pool must not connect without verified TLS")
-			assert.Contains(t, poolErr.Error(), tc.wantErr)
-
-			_, connErr := newConnConfig(cfg)
-			require.Error(t, connErr, "the listener must not connect without verified TLS")
-			assert.Contains(t, connErr.Error(), tc.wantErr)
 		})
 	}
 }
 
-// A CA certificate alone must also trigger the fail-closed validation on both
-// the pool and the subscription listener.
-func Test_verifyFullTLS_failsClosedWithRootCertOnly(t *testing.T) {
-	cfg := &config.Config{
-		DBHost: "/var/run/postgresql", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-		DBSSLRootCert: writeTestCA(t, "ca.crt"),
+// pgconn treats require with a root certificate as verify-ca, so that
+// combination must fail closed the same way on both the pool and the
+// subscription listener, while still sending sslmode=require and without
+// demanding hostname verification.
+func Test_TLSValidation_requireWithRootCert(t *testing.T) {
+	ca := writeTestCA(t, "ca.crt")
+	cfgFor := func(host string) *config.Config {
+		return &config.Config{
+			DBHost: host, DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
+			DBSSLMode: config.SSLModeRequire, DBSSLRootCert: ca,
+		}
 	}
 
-	_, poolErr := newPoolConfig(cfg)
-	require.Error(t, poolErr, "the pool must not connect without verified TLS")
-	assert.Contains(t, poolErr.Error(), "Unix socket")
+	t.Run("unix socket fails closed", func(t *testing.T) {
+		cfg := cfgFor("/var/run/postgresql")
 
-	_, connErr := newConnConfig(cfg)
-	require.Error(t, connErr, "the listener must not connect without verified TLS")
-	assert.Contains(t, connErr.Error(), "Unix socket")
+		_, poolErr := newPoolConfig(cfg)
+		require.Error(t, poolErr, "the pool must not connect without chain verification")
+		assert.Contains(t, poolErr.Error(), "Unix socket")
+
+		_, connErr := newConnConfig(cfg)
+		require.Error(t, connErr, "the listener must not connect without chain verification")
+		assert.Contains(t, connErr.Error(), "Unix socket")
+	})
+
+	t.Run("tcp host keeps sslmode=require", func(t *testing.T) {
+		cfg := cfgFor("pg.example.com")
+		assert.Contains(t, tlsConnParams(cfg), " sslmode=require",
+			"validation must not change the configured mode")
+
+		poolConfig, err := newPoolConfig(cfg)
+		require.NoError(t, err)
+		assert.NotNil(t, poolConfig.ConnConfig.TLSConfig.VerifyPeerCertificate)
+
+		connConfig, err := newConnConfig(cfg)
+		require.NoError(t, err)
+		assert.NotNil(t, connConfig.TLSConfig.VerifyPeerCertificate)
+	})
+
+	// An IP host gets no SNI server name, so acceptance here proves the
+	// hostname is not being verified.
+	t.Run("ip host is accepted without a server name", func(t *testing.T) {
+		poolConfig, err := newPoolConfig(cfgFor("10.0.0.5"))
+		require.NoError(t, err)
+		assert.Empty(t, poolConfig.ConnConfig.TLSConfig.ServerName)
+		assert.NotNil(t, poolConfig.ConnConfig.TLSConfig.VerifyPeerCertificate)
+	})
 }
 
-// Every TCP host in a multi-host DB_HOST keeps hostname verification, so a
-// valid list must still be accepted.
-func Test_verifyFullTLS_allowsMultipleTCPHosts(t *testing.T) {
-	cfg := &config.Config{
-		DBHost: "a.example.com,b.example.com", DBPort: 5432,
-		DBName: "search", DBUser: "u", DBPass: "p", DBSSLVerifyFull: true,
-	}
+// Every TCP host in a multi-host DB_HOST must satisfy the selected mode, so a
+// valid list is still accepted for both the primary and the fallback target.
+func Test_TLSValidation_allowsMultipleTCPHosts(t *testing.T) {
+	for _, mode := range []string{config.SSLModeVerifyCA, config.SSLModeVerifyFull} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := &config.Config{
+				DBHost: "a.example.com,b.example.com", DBPort: 5432,
+				DBName: "search", DBUser: "u", DBPass: "p", DBSSLMode: mode,
+			}
 
-	poolConfig, err := newPoolConfig(cfg)
-	require.NoError(t, err)
-	require.Len(t, poolConfig.ConnConfig.Fallbacks, 1)
-	assert.Equal(t, "a.example.com", poolConfig.ConnConfig.TLSConfig.ServerName)
-	assert.Equal(t, "b.example.com", poolConfig.ConnConfig.Fallbacks[0].TLSConfig.ServerName)
+			poolConfig, err := newPoolConfig(cfg)
+			require.NoError(t, err)
+			require.Len(t, poolConfig.ConnConfig.Fallbacks, 1)
+
+			if mode == config.SSLModeVerifyFull {
+				assert.Equal(t, "a.example.com", poolConfig.ConnConfig.TLSConfig.ServerName)
+				assert.Equal(t, "b.example.com", poolConfig.ConnConfig.Fallbacks[0].TLSConfig.ServerName)
+			}
+		})
+	}
 }
 
 // The validator must reject a weakened configuration even if pgconn produced
-// it, which the DSN alone cannot express.
+// it, which the DSN alone cannot express. What counts as weakened depends on
+// the mode: verify-ca legitimately sets InsecureSkipVerify and no server name.
 func Test_validateTLSTarget(t *testing.T) {
+	verifyChain := func(_ [][]byte, _ [][]*x509.Certificate) error { return nil }
+
 	for _, tc := range []struct {
 		name      string
+		mode      string
 		tlsConfig *tls.Config
 		wantErr   string
 	}{
-		{"nil TLS configuration", nil, "no TLS configuration"},
-		{"skipped verification", // #nosec G402
+		{"verify-full: nil TLS configuration", config.SSLModeVerifyFull, nil, "no TLS configuration"},
+		{"verify-full: skipped verification", config.SSLModeVerifyFull, // #nosec G402
 			&tls.Config{InsecureSkipVerify: true, ServerName: "pg.example.com"},
 			"skip server certificate verification"},
-		{"missing server name",
+		{"verify-full: missing server name", config.SSLModeVerifyFull,
 			&tls.Config{MinVersion: tls.VersionTLS12}, "unexpected TLS server name"},
-		{"mismatched server name",
+		{"verify-full: mismatched server name", config.SSLModeVerifyFull,
 			&tls.Config{ServerName: "attacker.example.com", MinVersion: tls.VersionTLS12},
 			"unexpected TLS server name"},
-		{"verifying configuration is accepted",
+		{"verify-full: verifying configuration is accepted", config.SSLModeVerifyFull,
 			&tls.Config{ServerName: "pg.example.com", MinVersion: tls.VersionTLS12}, ""},
+		{"verify-ca: nil TLS configuration", config.SSLModeVerifyCA, nil, "no TLS configuration"},
+		{"verify-ca: no chain verification", config.SSLModeVerifyCA, // #nosec G402
+			&tls.Config{InsecureSkipVerify: true, ServerName: "pg.example.com"},
+			"no certificate chain verification"},
+		{"verify-ca: native configuration is accepted", config.SSLModeVerifyCA, // #nosec G402
+			&tls.Config{InsecureSkipVerify: true, VerifyPeerCertificate: verifyChain}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := validateTLSTarget("pg.example.com", 5432, tc.tlsConfig)
+			err := validateTLSTarget(tc.mode, "pg.example.com", 5432, tc.tlsConfig)
 			if tc.wantErr == "" {
 				assert.NoError(t, err)
 				return
@@ -359,12 +457,12 @@ func Test_validateTLSTarget(t *testing.T) {
 }
 
 // Ambient PGSSLROOTCERT must not override the configured trust settings.
-func Test_verifyFullTLS_ignoresAmbientRootCert(t *testing.T) {
+func Test_TLSValidation_ignoresAmbientRootCert(t *testing.T) {
 	t.Setenv("PGSSLROOTCERT", filepath.Join(t.TempDir(), "missing.crt"))
 
 	cfg := &config.Config{
 		DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-		DBSSLVerifyFull: true,
+		DBSSLMode: config.SSLModeVerifyFull,
 	}
 
 	poolConfig, err := newPoolConfig(cfg)
@@ -390,11 +488,12 @@ func Test_verifyFullTLS_ignoresAmbientRootCert(t *testing.T) {
 		"DB_SSLROOTCERT must still be trusted by the listener")
 }
 
-// Without verify-full and without a CA, a Unix socket is still allowed: it is
-// not covered by the verify-full requirement.
+// In the default mode and without a CA, a Unix socket is still allowed: the
+// fail-closed validation applies to verification modes only.
 func Test_defaultTLS_allowsUnixSocket(t *testing.T) {
 	cfg := &config.Config{
 		DBHost: "/var/run/postgresql", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
+		DBSSLMode: config.SSLModeRequire,
 	}
 
 	_, err := newPoolConfig(cfg)
