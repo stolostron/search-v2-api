@@ -35,11 +35,11 @@ type Config struct {
 	DBName                 string
 	DBPass                 string
 	DBPort                 int
-	DBSSLRootCert          string // Path to the external PostgreSQL CA certificate. Default: system trust store
+	DBSSLRootCert          string // Path to the PostgreSQL CA certificate. Default: system trust store
+	DBSSLVerifyFull        bool   // Require sslmode=verify-full. Default: false
 	DBUser                 string
 	DBReconnectDelay       int              // Duration in milliseconds between reconnect attempts. Default: 5 seconds
 	DevelopmentMode        bool             // Indicates if running in local development mode.
-	ExternalDBEnabled      bool             // Enable external PostgreSQL. Default: false
 	Features               featureFlags     // Enable or disable features.
 	Federation             federationConfig // Federated search configuration.
 	HttpPort               int
@@ -107,10 +107,10 @@ func new() *Config {
 		DBPass:                 getEnv("DB_PASS", ""),
 		DBPort:                 getEnvAsInt("DB_PORT", 5432),
 		DBSSLRootCert:          getEnv("DB_SSLROOTCERT", ""),
+		DBSSLVerifyFull:        getEnvAsBool("DB_SSL_VERIFY_FULL", false),
 		DBUser:                 getEnv("DB_USER", ""),
 		DBReconnectDelay:       getEnvAsInt("DB_RECONNECT_DELAY", 5*1000), // 5 seconds
 		DevelopmentMode:        DEVELOPMENT_MODE,
-		ExternalDBEnabled:      getEnvAsBool("EXTERNAL_DB_ENABLED", false),
 		Features: featureFlags{
 			FederatedSearch:     getEnvAsBool("FEATURE_FEDERATED_SEARCH", false),  // In Dev mode default is true.
 			FineGrainedRbac:     getEnvAsBool("FEATURE_FINE_GRAINED_RBAC", false), // In Dev mode default is true.
@@ -174,10 +174,10 @@ func (cfg *Config) Validate() error {
 		return errors.New("required environment DB_PASS is not set")
 	}
 
-	// Reject invalid values to prevent silently disabling external TLS verification.
-	if raw, ok := os.LookupEnv("EXTERNAL_DB_ENABLED"); ok {
+	// Reject invalid values to prevent silently disabling TLS verification.
+	if raw, ok := os.LookupEnv("DB_SSL_VERIFY_FULL"); ok {
 		if _, err := strconv.ParseBool(raw); err != nil {
-			return fmt.Errorf("invalid EXTERNAL_DB_ENABLED=%q, must be a boolean", raw)
+			return fmt.Errorf("invalid DB_SSL_VERIFY_FULL=%q, must be a boolean", raw)
 		}
 	}
 

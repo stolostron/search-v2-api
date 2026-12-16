@@ -59,7 +59,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 		return &config.Config{DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p"}
 	}
 
-	t.Run("internal database is unchanged", func(t *testing.T) {
+	t.Run("default is unchanged", func(t *testing.T) {
 		cfg := baseCfg()
 		parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
 		require.NoError(t, err)
@@ -70,19 +70,29 @@ func Test_dbConnStringTLS(t *testing.T) {
 		assert.True(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify)
 	})
 
-	t.Run("internal database ignores a stray root certificate", func(t *testing.T) {
+	// A CA certificate is only useful for verification, so it enables
+	// verify-full without also setting DB_SSL_VERIFY_FULL.
+	t.Run("a root certificate alone enables verify-full", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.DBSSLRootCert = "/sslcert-ca/ca.crt"
+		cfg.DBSSLRootCert = writeTestCA(t, "ca-only.crt")
 
 		dsn := buildDBConnString(cfg)
-		assert.Contains(t, dsn, " sslmode=require")
-		assert.NotContains(t, dsn, "sslrootcert",
-			"the root certificate applies to external databases only")
+		assert.Contains(t, dsn, " sslmode=verify-full")
+		assert.Contains(t, dsn, "sslrootcert='"+cfg.DBSSLRootCert+"'")
+
+		parsed, err := pgxpool.ParseConfig(dsn)
+		require.NoError(t, err)
+		require.NotNil(t, parsed.ConnConfig.TLSConfig)
+		assert.False(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify,
+			"a configured CA must verify the server certificate")
+		assert.Equal(t, cfg.DBHost, parsed.ConnConfig.TLSConfig.ServerName)
+		assert.NotNil(t, parsed.ConnConfig.TLSConfig.RootCAs, "the custom CA must be trusted")
+		assert.Empty(t, parsed.ConnConfig.Fallbacks)
 	})
 
-	t.Run("external database verifies the server certificate", func(t *testing.T) {
+	t.Run("verify-full verifies the server certificate", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.ExternalDBEnabled = true
+		cfg.DBSSLVerifyFull = true
 
 		dsn := buildDBConnString(cfg)
 		assert.Contains(t, dsn, "sslrootcert=''")
@@ -91,7 +101,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, parsed.ConnConfig.TLSConfig)
 		assert.False(t, parsed.ConnConfig.TLSConfig.InsecureSkipVerify,
-			"external connections must verify the server certificate")
+			"verify-full connections must verify the server certificate")
 		assert.Equal(t, cfg.DBHost, parsed.ConnConfig.TLSConfig.ServerName,
 			"verify-full requires hostname verification")
 		assert.Nil(t, parsed.ConnConfig.TLSConfig.RootCAs,
@@ -100,9 +110,9 @@ func Test_dbConnStringTLS(t *testing.T) {
 			"verify-full must leave no plaintext fallback")
 	})
 
-	t.Run("external database trusts a custom CA", func(t *testing.T) {
+	t.Run("verify-full trusts a custom CA", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.ExternalDBEnabled = true
+		cfg.DBSSLVerifyFull = true
 		cfg.DBSSLRootCert = writeTestCA(t, "ca.crt")
 
 		parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -114,9 +124,9 @@ func Test_dbConnStringTLS(t *testing.T) {
 		assert.Empty(t, parsed.ConnConfig.Fallbacks)
 	})
 
-	t.Run("external database trusts a CA path containing spaces", func(t *testing.T) {
+	t.Run("verify-full trusts a CA path containing spaces", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.ExternalDBEnabled = true
+		cfg.DBSSLVerifyFull = true
 		cfg.DBSSLRootCert = writeTestCA(t, "search ca.crt")
 
 		dsn := buildDBConnString(cfg)
@@ -140,7 +150,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 		} {
 			t.Run(injected, func(t *testing.T) {
 				cfg := baseCfg()
-				cfg.ExternalDBEnabled = true
+				cfg.DBSSLVerifyFull = true
 				cfg.DBSSLRootCert = injected
 
 				parsed, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -159,7 +169,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 
 	t.Run("a missing CA file fails closed", func(t *testing.T) {
 		cfg := baseCfg()
-		cfg.ExternalDBEnabled = true
+		cfg.DBSSLVerifyFull = true
 		cfg.DBSSLRootCert = filepath.Join(t.TempDir(), "absent.crt")
 
 		_, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -172,7 +182,7 @@ func Test_dbConnStringTLS(t *testing.T) {
 			t.Fatalf("writing file: %v", err)
 		}
 		cfg := baseCfg()
-		cfg.ExternalDBEnabled = true
+		cfg.DBSSLVerifyFull = true
 		cfg.DBSSLRootCert = path
 
 		_, err := pgxpool.ParseConfig(buildDBConnString(cfg))
@@ -245,7 +255,7 @@ func Test_initializePool_invalidConfig(t *testing.T) {
 
 	config.Cfg = &config.Config{
 		DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-		ExternalDBEnabled: true, DBSSLRootCert: filepath.Join(t.TempDir(), "absent.crt"),
+		DBSSLVerifyFull: true, DBSSLRootCert: filepath.Join(t.TempDir(), "absent.crt"),
 	}
 	pool = nil
 
@@ -253,7 +263,7 @@ func Test_initializePool_invalidConfig(t *testing.T) {
 	assert.Nil(t, pool)
 }
 
-func Test_externalTLS_failsClosed(t *testing.T) {
+func Test_verifyFullTLS_failsClosed(t *testing.T) {
 	cases := []struct {
 		name    string
 		host    string
@@ -269,7 +279,7 @@ func Test_externalTLS_failsClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{
 				DBHost: tc.host, DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-				ExternalDBEnabled: true,
+				DBSSLVerifyFull: true,
 			}
 
 			// Both the pool and the subscription listener must refuse it.
@@ -284,12 +294,29 @@ func Test_externalTLS_failsClosed(t *testing.T) {
 	}
 }
 
+// A CA certificate alone must also trigger the fail-closed validation on both
+// the pool and the subscription listener.
+func Test_verifyFullTLS_failsClosedWithRootCertOnly(t *testing.T) {
+	cfg := &config.Config{
+		DBHost: "/var/run/postgresql", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
+		DBSSLRootCert: writeTestCA(t, "ca.crt"),
+	}
+
+	_, poolErr := newPoolConfig(cfg)
+	require.Error(t, poolErr, "the pool must not connect without verified TLS")
+	assert.Contains(t, poolErr.Error(), "Unix socket")
+
+	_, connErr := newConnConfig(cfg)
+	require.Error(t, connErr, "the listener must not connect without verified TLS")
+	assert.Contains(t, connErr.Error(), "Unix socket")
+}
+
 // Every TCP host in a multi-host DB_HOST keeps hostname verification, so a
 // valid list must still be accepted.
-func Test_externalTLS_allowsMultipleTCPHosts(t *testing.T) {
+func Test_verifyFullTLS_allowsMultipleTCPHosts(t *testing.T) {
 	cfg := &config.Config{
 		DBHost: "a.example.com,b.example.com", DBPort: 5432,
-		DBName: "search", DBUser: "u", DBPass: "p", ExternalDBEnabled: true,
+		DBName: "search", DBUser: "u", DBPass: "p", DBSSLVerifyFull: true,
 	}
 
 	poolConfig, err := newPoolConfig(cfg)
@@ -331,13 +358,13 @@ func Test_validateTLSTarget(t *testing.T) {
 	}
 }
 
-// Ambient PGSSLROOTCERT must not override external database trust settings.
-func Test_externalTLS_ignoresAmbientRootCert(t *testing.T) {
+// Ambient PGSSLROOTCERT must not override the configured trust settings.
+func Test_verifyFullTLS_ignoresAmbientRootCert(t *testing.T) {
 	t.Setenv("PGSSLROOTCERT", filepath.Join(t.TempDir(), "missing.crt"))
 
 	cfg := &config.Config{
 		DBHost: "pg.example.com", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
-		ExternalDBEnabled: true,
+		DBSSLVerifyFull: true,
 	}
 
 	poolConfig, err := newPoolConfig(cfg)
@@ -363,13 +390,13 @@ func Test_externalTLS_ignoresAmbientRootCert(t *testing.T) {
 		"DB_SSLROOTCERT must still be trusted by the listener")
 }
 
-// An internal connection to a Unix socket is still allowed: it is not covered
-// by the external TLS requirement.
-func Test_internalTLS_allowsUnixSocket(t *testing.T) {
+// Without verify-full and without a CA, a Unix socket is still allowed: it is
+// not covered by the verify-full requirement.
+func Test_defaultTLS_allowsUnixSocket(t *testing.T) {
 	cfg := &config.Config{
 		DBHost: "/var/run/postgresql", DBPort: 5432, DBName: "search", DBUser: "u", DBPass: "p",
 	}
 
 	_, err := newPoolConfig(cfg)
-	assert.NoError(t, err, "internal connections must keep their existing behavior")
+	assert.NoError(t, err, "default TLS configuration still allows Unix sockets")
 }
