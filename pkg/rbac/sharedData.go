@@ -226,8 +226,9 @@ func (shared *SharedData) getClusterScopedResources(ctx context.Context) error {
 	// data?'_hubClusterResource' AND data?'namespace' is FALSE"
 	schemaTable := goqu.S("search").Table("resources")
 	ds := goqu.From(schemaTable)
-	query, _, err := ds.SelectDistinct(goqu.COALESCE(goqu.L(`"data"->>'apigroup'`), "").As("apigroup"),
+	query, _, err := ds.Select(goqu.COALESCE(goqu.L(`"data"->>'apigroup'`), "").As("apigroup"),
 		goqu.COALESCE(goqu.L(`"data"->>'kind_plural'`), "").As("kind")).
+		Distinct().
 		Where(goqu.L("???", goqu.C("data"), goqu.Literal("?"), "_hubClusterResource"),
 			goqu.L("???", goqu.C("data"), goqu.Literal("?"), "namespace").IsFalse()).ToSQL()
 	if err != nil {
@@ -423,7 +424,7 @@ func buildSearchAddonDisabledQuery(ctx context.Context) (string, error) {
 				goqu.L(`"srchAddon".data->>?`, "name").Eq("search-collector")))
 
 	//SELECT CLAUSE
-	selectDs = ds.SelectDistinct(goqu.L(`"mcInfo".data->>?`, "name").As("srchAddonDisabledCluster"))
+	selectDs = ds.Select(goqu.L(`"mcInfo".data->>?`, "name").As("srchAddonDisabledCluster")).Distinct()
 
 	// WHERE CLAUSE
 	var whereDs []exp.Expression
