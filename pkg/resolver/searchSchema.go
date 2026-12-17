@@ -99,10 +99,10 @@ func (s *SearchSchema) buildSearchSchemaQuery(ctx context.Context) {
 	// Adding a LIMIT helps to speed up the query
 	// Adding a high number so as to get almost all the distinct properties from the database
 	if whereDs != nil {
-		selectDs = ds.SelectDistinct("prop").From(ds.Select(jsb).Where(whereDs...).
+		selectDs = ds.Select("prop").Distinct().From(ds.Select(jsb).Where(whereDs...).
 			Limit(config.Cfg.QueryLimit * 100).As("schema"))
 	} else {
-		selectDs = ds.SelectDistinct("prop").From(ds.Select(jsb).
+		selectDs = ds.Select("prop").Distinct().From(ds.Select(jsb).
 			Limit(config.Cfg.QueryLimit * 100).As("schema"))
 	}
 	//Get the query

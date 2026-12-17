@@ -123,7 +123,8 @@ func (s *SearchResult) buildRelationsQuery() {
 			WithRecursive("search_graph(level, sourceid, destid,  sourcekind, destkind, cluster, path)",
 				baseTerm.
 					Union(recursiveTerm)).
-			SelectDistinct("level", "sourceid", "destid", "sourcekind", "destkind", "cluster", "path")
+			Select("level", "sourceid", "destid", "sourcekind", "destkind", "cluster", "path").
+			Distinct()
 	} else {
 		searchGraphQ = baseTerm // Query without recursion since it is only level 1
 	}

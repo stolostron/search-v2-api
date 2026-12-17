@@ -287,14 +287,14 @@ func (s *SearchResult) buildSelectClause(ds *goqu.SelectDataset, count bool, uid
 		if orderProperty != "" {
 			// 'cluster' and 'uid' are already in SELECT, no need to add them again
 			if orderProperty == "cluster" || orderProperty == "uid" {
-				return ds.SelectDistinct("uid", "cluster", "data")
+				return ds.Select("uid", "cluster", "data").Distinct()
 			}
 			// Include the order field in the SELECT to make it compatible with DISTINCT
-			return ds.SelectDistinct("uid", "cluster", "data", goqu.L(jsonbExtractOperator, orderProperty))
+			return ds.Select("uid", "cluster", "data", goqu.L(jsonbExtractOperator, orderProperty)).Distinct()
 		}
 	}
 
-	return ds.SelectDistinct("uid", "cluster", "data")
+	return ds.Select("uid", "cluster", "data").Distinct()
 }
 
 // extractOrderByProperty extracts just the property name from the orderBy string.

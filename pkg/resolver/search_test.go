@@ -306,7 +306,7 @@ func Test_SearchResolver_ItemsWithDateOperator(t *testing.T) {
 	rbac := buildRbacWhereClause(context.TODO(),
 		rbac.UserData{CsResources: csres, NsResources: nsres, ManagedClusters: mc},
 		getUserInfo())
-	mockQueryYear, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]), rbac).Limit(1000).ToSQL()
+	mockQueryYear, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]), rbac).Limit(1000).ToSQL()
 
 	testOperatorYear := TestOperatorItem{
 		searchInput: &model.SearchInput{Filters: []*model.SearchFilter{{Property: prop, Values: []*string{&val8}}}},
@@ -315,7 +315,7 @@ func Test_SearchResolver_ItemsWithDateOperator(t *testing.T) {
 
 	val9 := "hour"
 	opValMap = getOperatorIfDateFilter(prop, []string{val9}, map[string][]string{})
-	mockQueryHour, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]), rbac).Limit(1000).ToSQL()
+	mockQueryHour, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]), rbac).Limit(1000).ToSQL()
 
 	testOperatorHour := TestOperatorItem{
 		searchInput: &model.SearchInput{Filters: []*model.SearchFilter{{Property: prop, Values: []*string{&val9}}}},
@@ -324,7 +324,7 @@ func Test_SearchResolver_ItemsWithDateOperator(t *testing.T) {
 
 	val10 := "day"
 	opValMap = getOperatorIfDateFilter(prop, []string{val10}, map[string][]string{})
-	mockQueryDay, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
+	mockQueryDay, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
 
 	testOperatorDay := TestOperatorItem{
 		searchInput: &model.SearchInput{Filters: []*model.SearchFilter{{Property: prop, Values: []*string{&val10}}}},
@@ -333,7 +333,7 @@ func Test_SearchResolver_ItemsWithDateOperator(t *testing.T) {
 
 	val11 := "week"
 	opValMap = getOperatorIfDateFilter(prop, []string{val11}, map[string][]string{})
-	mockQueryWeek, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
+	mockQueryWeek, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
 
 	testOperatorWeek := TestOperatorItem{
 		searchInput: &model.SearchInput{Filters: []*model.SearchFilter{{Property: prop, Values: []*string{&val11}}}},
@@ -342,14 +342,14 @@ func Test_SearchResolver_ItemsWithDateOperator(t *testing.T) {
 
 	val12 := "month"
 	opValMap = getOperatorIfDateFilter(prop, []string{val12}, map[string][]string{})
-	mockQueryMonth, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
+	mockQueryMonth, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.L(`"data"->>?`, prop).Gt(goqu.L("?", opValMap[">"][0])), rbac).Limit(1000).ToSQL()
 
 	testOperatorMonth := TestOperatorItem{
 		searchInput: &model.SearchInput{Filters: []*model.SearchFilter{{Property: prop, Values: []*string{&val12}}}},
 		mockQuery:   mockQueryMonth, // `SELECT "uid", "cluster", "data" FROM "search"."resources" WHERE ("data"->>'created' > ('2021-05-16T13:11:12Z')) LIMIT 1000`,
 	}
 	opValMap = getOperatorIfDateFilter(prop, []string{val8, val9}, map[string][]string{})
-	mockQueryMultiple, _, _ := ds.SelectDistinct("uid", "cluster", "data").Where(goqu.Or(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]),
+	mockQueryMultiple, _, _ := ds.Select("uid", "cluster", "data").Distinct().Where(goqu.Or(goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][0]),
 		goqu.L(`"data"->>?`, prop).Gt(opValMap[">"][1])), rbac).Limit(1000).ToSQL()
 
 	testoperatorMultiple := TestOperatorItem{
