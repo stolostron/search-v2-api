@@ -48,12 +48,10 @@ var cacheInst = Cache{
 		disabledClusters: map[string]struct{}{},
 		managedClusters:  map[string]struct{}{},
 		namespaces:       []string{},
-		pool:             db.GetConnPool(context.TODO()),
 		dynamicClient:    config.GetDynamicClient(),
 	},
 	users:      map[string]*UserDataCache{},
 	restConfig: config.GetClientConfig(),
-	pool:       db.GetConnPool(context.TODO()),
 }
 
 // Get a reference to the cache instance.

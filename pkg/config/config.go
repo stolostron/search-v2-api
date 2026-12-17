@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strconv"
 
@@ -15,6 +14,14 @@ import (
 
 var DEVELOPMENT_MODE = false // Do not change this. See config_development.go to enable.
 var Cfg = new()
+
+// Supported PostgreSQL sslmode values. Modes that allow a plaintext
+// connection (disable, allow, prefer) are intentionally not supported.
+const (
+	SSLModeRequire    = "require"
+	SSLModeVerifyCA   = "verify-ca"
+	SSLModeVerifyFull = "verify-full"
+)
 
 // Defines the configurable options for this microservice.
 type Config struct {
@@ -36,6 +43,8 @@ type Config struct {
 	DBName                 string
 	DBPass                 string
 	DBPort                 int
+	DBSSLMode              string // PostgreSQL sslmode: require, verify-ca, or verify-full. Default: require
+	DBSSLRootCert          string // Path to the PostgreSQL CA certificate. Default: system trust store
 	DBUser                 string
 	DBReconnectDelay       int              // Duration in milliseconds between reconnect attempts. Default: 5 seconds
 	DevelopmentMode        bool             // Indicates if running in local development mode.
@@ -90,7 +99,7 @@ func new() *Config {
 		HubName:                getEnv("HUB_NAME", "global-hub"),
 		API_SERVER_URL:         getEnv("API_SERVER_URL", "https://kubernetes.default.svc"),
 		ApiDocumentation:       getEnvAsBool("API_DOCUMENTATION", false),
-		AuthCacheTTL:           getEnvAsInt("AUTH_CACHE_TTL", 60000),            // 1 minute
+		AuthCacheTTL:           getEnvAsInt("AUTH_CACHE_TTL", 60000), // 1 minute
 		AuthCacheMaxSize:       getEnvAsInt("AUTH_CACHE_MAX_SIZE", 100),
 		SharedCacheTTL:         getEnvAsInt("SHARED_CACHE_TTL", 300000),         // 5 minutes
 		UserCacheTTL:           getEnvAsInt("USER_CACHE_TTL", 300000),           // 5 minutes
@@ -105,6 +114,8 @@ func new() *Config {
 		DBName:                 getEnv("DB_NAME", ""),
 		DBPass:                 getEnv("DB_PASS", ""),
 		DBPort:                 getEnvAsInt("DB_PORT", 5432),
+		DBSSLMode:              getEnv("DB_SSL_MODE", SSLModeRequire),
+		DBSSLRootCert:          getEnv("DB_SSLROOTCERT", ""),
 		DBUser:                 getEnv("DB_USER", ""),
 		DBReconnectDelay:       getEnvAsInt("DB_RECONNECT_DELAY", 5*1000), // 5 seconds
 		DevelopmentMode:        DEVELOPMENT_MODE,
@@ -141,8 +152,6 @@ func new() *Config {
 			CleanupInterval: getEnvAsInt("SUBSCRIPTION_CLEANUP_INTERVAL", 30*1000),   // 30 seconds
 		},
 	}
-
-	conf.DBPass = url.QueryEscape(conf.DBPass)
 	return conf
 }
 
@@ -171,6 +180,14 @@ func (cfg *Config) Validate() error {
 	}
 	if cfg.DBPass == "" {
 		return errors.New("required environment DB_PASS is not set")
+	}
+
+	// Reject unsupported values to prevent silently weakening TLS.
+	switch cfg.DBSSLMode {
+	case SSLModeRequire, SSLModeVerifyCA, SSLModeVerifyFull:
+	default:
+		return fmt.Errorf("invalid DB_SSL_MODE=%q, must be one of %q, %q, or %q",
+			cfg.DBSSLMode, SSLModeRequire, SSLModeVerifyCA, SSLModeVerifyFull)
 	}
 
 	// Validate subscription limits - check for malformed env vars and invalid values

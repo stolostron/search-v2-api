@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -183,19 +182,15 @@ func (l *Listener) Start() error {
 // Does not use the pgxpool connection pool.
 func (l *Listener) connect() error {
 	cfg := config.Cfg
-	dbConnString := fmt.Sprint(
-		"host=", cfg.DBHost,
-		" port=", cfg.DBPort,
-		" user=", cfg.DBUser,
-		" password=", cfg.DBPass,
-		" dbname=", cfg.DBName,
-		" sslmode=require",
-	)
 
-	redactedDbConn := strings.ReplaceAll(dbConnString, "password="+cfg.DBPass, "password=[REDACTED]")
-	klog.V(2).Infof("Connecting subscription listener to PostgreSQL: %s", redactedDbConn)
+	klog.V(2).Infof("Connecting subscription listener to PostgreSQL: %s", buildDBConnString(cfg))
 
-	conn, err := pgx.Connect(l.ctx, dbConnString)
+	connConfig, err := newConnConfig(cfg)
+	if err != nil {
+		return fmt.Errorf("unable to parse database connection configuration: %w", err)
+	}
+
+	conn, err := pgx.ConnectConfig(l.ctx, connConfig)
 	if err != nil {
 		return fmt.Errorf("unable to connect to database: %w", err)
 	}
