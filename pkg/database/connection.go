@@ -135,8 +135,10 @@ func quoteDSNValue(value string) string {
 // the connection pool and subscription listener.
 func buildDBConnString(cfg *config.Config) string {
 	return fmt.Sprint(
-		"host=", quoteDSNValue(cfg.DBHost),
+		"host=", quoteDSNValue(strings.TrimSpace(cfg.DBHost)),
 		" port=", cfg.DBPort,
+		// The API supplies DB_PASS directly, so don't use a password file.
+		" passfile=''",
 		tlsConnParams(cfg),
 	)
 }

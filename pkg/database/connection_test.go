@@ -247,6 +247,52 @@ func Test_buildDBConnString_omitsCredentials(t *testing.T) {
 	assert.NotContains(t, dsn, "dbname=")
 }
 
+func Test_dbConnConfig_trimsDBHost(t *testing.T) {
+	cfg := &config.Config{
+		DBHost: " pg.example.com \r\n", DBPort: 5432,
+		DBName: "search", DBUser: "searchuser", DBPass: "test-password",
+		DBSSLMode: config.SSLModeVerifyFull,
+	}
+
+	pool, err := newPoolConfig(cfg)
+	require.NoError(t, err)
+	listener, err := newConnConfig(cfg)
+	require.NoError(t, err)
+
+	for name, conn := range map[string]*pgx.ConnConfig{"pool": pool.ConnConfig, "listener": listener} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, "pg.example.com", conn.Host)
+			require.NotNil(t, conn.TLSConfig)
+			assert.Equal(t, "pg.example.com", conn.TLSConfig.ServerName)
+		})
+	}
+}
+
+func Test_dbConnConfig_ignoresPasswordFile(t *testing.T) {
+	passfile := filepath.Join(t.TempDir(), "pgpass")
+	require.NoError(t, os.WriteFile(passfile, []byte("pg.example.com:5432:*:*:from-passfile\n"), 0600))
+	t.Setenv("PGPASSFILE", passfile)
+	t.Setenv("PGPASSWORD", "")
+	t.Setenv("PGSERVICE", "")
+	cfg := &config.Config{
+		DBHost: "pg.example.com", DBPort: 5432,
+		DBName: "search", DBUser: "searchuser", DBPass: "from-app-config",
+		DBSSLMode: config.SSLModeVerifyFull,
+	}
+
+	// Check before the API overwrites the parsed password with DB_PASS.
+	parsed, err := pgx.ParseConfig(buildDBConnString(cfg))
+	require.NoError(t, err)
+	assert.Empty(t, parsed.Password, "parsing must not load the password file")
+
+	pool, err := newPoolConfig(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, cfg.DBPass, pool.ConnConfig.Password)
+	listener, err := newConnConfig(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, cfg.DBPass, listener.Password)
+}
+
 func Test_dbCredentials_preservedVerbatim(t *testing.T) {
 	credentials := map[string]string{
 		"embedded space":  "s3cret pass",
