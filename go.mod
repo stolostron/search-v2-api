@@ -14,7 +14,7 @@ require (
 	github.com/jackc/pgx/v4 v4.18.3
 	github.com/lib/pq v1.10.9
 	github.com/prometheus/client_golang v1.25.0
-	github.com/stolostron/cluster-lifecycle-api v0.0.0-20261130214457-be86a8b21705
+	github.com/stolostron/cluster-lifecycle-api v0.0.0-20261208160927-c82878bdd132
 	github.com/stretchr/testify v1.12.1
 	github.com/vektah/gqlparser/v2 v2.5.64
 	golang.org/x/sync v0.25.0
